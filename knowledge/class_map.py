@@ -70,6 +70,27 @@ DISEASE_CLASSES: dict[str, dict] = {
         "alias": ["potato late blight", "晚疫病", "马铃薯瘟"],
         "pathogen": "Phytophthora infestans",
     },
+    "Tomato___Bacterial_spot": {
+        "disease_id": "tomato_bacterial_spot", "crop_type": "番茄",
+        "disease_name": "番茄细菌性斑点病",
+        "alias": ["bacterial spot", "细菌性斑点病", "番茄疮痂病", "疮痂病"],
+    },
+    "Tomato___healthy": {
+        "disease_id": "tomato_healthy", "crop_type": "番茄",
+        "disease_name": "番茄健康", "alias": ["健康番茄", "番茄健康叶片"],
+    },
+    "Tomato___Leaf_Mold": {
+        "disease_id": "tomato_leaf_mold", "crop_type": "番茄",
+        "disease_name": "番茄叶霉病", "alias": ["叶霉病", "leaf mold"],
+    },
+    "Tomato___Septoria_leaf_spot": {
+        "disease_id": "tomato_septoria_leaf_spot", "crop_type": "番茄",
+        "disease_name": "番茄斑枯病", "alias": ["斑枯病", "番茄白星病", "septoria leaf spot"],
+    },
+    "Tomato___Target_Spot": {
+        "disease_id": "tomato_target_spot", "crop_type": "番茄",
+        "disease_name": "番茄靶斑病", "alias": ["靶斑病", "target spot"],
+    },
     "Tomato___Early_blight": {
         "disease_id": "tomato_early_blight",
         "crop_type": "番茄",
@@ -101,6 +122,8 @@ def _register(name: str | None, key: str) -> None:
 for _key, _meta in DISEASE_CLASSES.items():
     _register(_meta["disease_name"], _key)
     _register(_meta["disease_id"], _key)
+    _register(_meta["disease_id"].replace("_", " "), _key)
+    _register(_key, _key)
     for _a in _meta["alias"]:
         _register(_a, _key)
 

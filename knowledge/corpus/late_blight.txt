@@ -1,0 +1,11 @@
+---
+title: 番茄晚疫病：不规则斑与枝叶变化
+disease_name: 番茄晚疫病
+source: https://apps.extension.umn.edu/garden/diagnose/plant/vegetable/tomato/leavesspots.html
+section_types: {典型症状: symptom, 健康管理: management}
+section_sources: {健康管理: 'https://extension.umn.edu/garden-and-home/yard-and-garden/yard-and-garden-problems/managing-plant-diseases-in-the-home-garden'}
+---
+## 典型症状
+番茄晚疫病的叶片上可见不规则水浸状斑，颜色由橄榄绿转为褐色，有时可见白色霉层。叶柄和茎也可能变褐、干缩。若枝叶短期内大面积枯萎，应尽快请专业人员判断。
+## 健康管理
+日常管理重在定期巡查和保持株间空气流通，避免叶片长时间潮湿。发现异常时可记录叶片、叶柄和茎的变化，向当地农技人员说明变化范围，不宜只凭一处褐斑下结论。

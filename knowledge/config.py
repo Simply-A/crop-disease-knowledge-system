@@ -19,7 +19,17 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 
 DATA_DIR = BASE_DIR / "data"
-DOCS_DIR = DATA_DIR / "docs"                  # 病害知识文档（.md）
+DOCS_DIR = BASE_DIR / "corpus"
+
+
+def vector_enabled() -> bool:
+    return os.getenv("RAG_VECTOR") == "1"
+
+
+def require_vector() -> None:
+    if not vector_enabled():
+        raise RuntimeError("向量功能未启用，请先设置 RAG_VECTOR=1")
+
 IMAGE_DIR = DATA_DIR / "image_library"        # 病害症状图库（按类别分目录）
 STORE_DIR = Path(os.getenv("RAG_STORE_DIR", str(BASE_DIR / "store")))
 
@@ -32,7 +42,7 @@ IMAGE_MODEL = os.getenv("RAG_IMAGE_MODEL", "openai/clip-vit-base-patch32")
 DEVICE = os.getenv("RAG_DEVICE") or None      # None -> 自动选择 cuda / cpu
 
 # ---------------------------------------------------------------- 向量库
-COLL_TEXT = "kb_text"
+COLL_TEXT = 'kb_text_char_hash' if TEXT_MODEL == 'char-hash' else 'kb_text'
 COLL_IMAGE = "kb_image"
 DISTANCE = "cosine"
 UPSERT_BATCH = 256

@@ -9,7 +9,7 @@
 """
 
 import argparse
-import importlib.util
+from pathlib import Path
 import os
 import sys
 import time
@@ -109,22 +109,10 @@ def _setup_cjk_rendering():
 
 
 def _register_custom_modules():
-    """按文件路径加载 training/models/custom_modules.py 并注册自定义模块。
-
-    不依赖包结构（train.py 可能以任意工作目录运行），直接用 importlib 加载。
-    """
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    p = os.path.join(here, "models", "custom_modules.py")
-    if not os.path.isfile(p):
-        return
-    try:
-        spec = importlib.util.spec_from_file_location("crop_custom_modules", p)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        mod.register_modules()
-        print("  %-10s: 已注册自定义模块（CBAM 等）" % "模块")
-    except Exception as e:
-        print("  %-10s: 自定义模块注册失败（%s）" % "模块", e)
+    # 以稳定包名注册，让保存与重新加载的 checkpoint 使用同一模块路径。
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from training.models.custom_modules import register_modules
+    register_modules()
 
 
 def main():
@@ -178,7 +166,22 @@ def main():
     if args.model:
         cfg["model"] = args.model
     if args.resume:
-        cfg["resume"] = True
+        run = Path(cfg['project']) / cfg['name']
+        checkpoint = run / 'weights' / 'last.pt'
+        if not checkpoint.is_file():
+            raise SystemExit(f'缺少断点：{checkpoint}')
+        _register_custom_modules()
+        model = YOLO(str(checkpoint))
+        saved = model.ckpt['train_args']
+        if not model.ckpt.get('optimizer') or model.ckpt['epoch'] < 0:
+            raise SystemExit('该断点不包含可恢复的优化器状态')
+        if (Path(saved['save_dir']).resolve() != run.resolve()
+                or Path(saved['data']).resolve() != Path(cfg['data']).resolve()
+                or any(saved[key] != cfg[key] for key in ('epochs', 'seed', 'imgsz', 'batch'))):
+            raise SystemExit('断点与配置不一致，拒绝覆盖')
+        _setup_cjk_rendering()
+        model.train(resume=True, device=cfg['device'])
+        return 0
 
     # 环境检查
     if not torch.cuda.is_available() and str(cfg.get("device")) != "cpu":
@@ -209,7 +212,7 @@ def main():
         print("  %-10s: %s" % ("类别", ", ".join(str(v) for v in names.values())))
     elif isinstance(names, dict):
         print("  %-10s: %s ... 共 %d 类" % ("类别", ", ".join(str(v) for v in list(names.values())[:5]), len(names)))
-    print("  %-10s: %s" % ("GPU", torch.cuda.get_device_name(0)))
+    print("  %-10s: %s" % ("设备", 'cpu' if str(cfg.get('device')) == 'cpu' else torch.cuda.get_device_name(0)))
     print()
 
     _setup_cjk_rendering()

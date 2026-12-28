@@ -15,7 +15,8 @@ import json
 import sys
 from pathlib import Path
 
-import config
+from . import config, ingest, service
+from .retriever import get_retriever
 
 
 def _print(obj) -> None:
@@ -23,8 +24,6 @@ def _print(obj) -> None:
 
 
 def cmd_build(args) -> None:
-    import ingest
-
     if args.text_only:
         _print(ingest.build_text_index(reset=not args.append))
     elif args.image_only:
@@ -37,14 +36,10 @@ def cmd_build(args) -> None:
 
 
 def cmd_stats(args) -> None:
-    import ingest
-
     _print(ingest.stats())
 
 
 def cmd_text(args) -> None:
-    from retriever import get_retriever
-
     hits = get_retriever().retrieve_text(
         args.query,
         disease_name=args.disease,
@@ -65,8 +60,6 @@ def cmd_text(args) -> None:
 
 def cmd_image(args) -> None:
     from PIL import Image
-
-    from retriever import get_retriever
 
     path = Path(args.path)
     if not path.exists():
@@ -91,13 +84,8 @@ def cmd_image(args) -> None:
 
 
 def cmd_advice(args) -> None:
-    import generator
-
-    out = generator.generate_advice(
-        args.disease, confidence=args.confidence, crop_type=args.crop
-    )
-    if out["degraded"]:
-        print(f"[警告] 大模型调用失败，已降级返回检索原文（{out['error']}）\n")
+    query = args.query or '典型症状和健康管理'
+    out = service.answer((args.crop or '') + query, args.disease, args.confidence)
     print(out["advice"])
     print("\n---- 知识来源 ----")
     for s in out["sources"]:
@@ -107,7 +95,7 @@ def cmd_advice(args) -> None:
 def cmd_serve(args) -> None:
     import uvicorn
 
-    uvicorn.run("api:app", host=args.host, port=args.port, reload=args.reload)
+    uvicorn.run("knowledge.api:app", host=args.host, port=args.port, reload=args.reload)
 
 
 def main() -> None:
@@ -139,7 +127,8 @@ def main() -> None:
     p.set_defaults(func=cmd_image)
 
     p = sub.add_parser("advice", help="生成防治建议")
-    p.add_argument("disease")
+    p.add_argument("disease", nargs="?")
+    p.add_argument("--query")
     p.add_argument("--confidence", type=float, default=None)
     p.add_argument("--crop", default=None)
     p.set_defaults(func=cmd_advice)
@@ -151,6 +140,8 @@ def main() -> None:
     p.set_defaults(func=cmd_serve)
 
     args = parser.parse_args()
+    if args.cmd == 'build' and not config.vector_enabled():
+        parser.error('建向量库需要 RAG_VECTOR=1')
     args.func(args)
 
 

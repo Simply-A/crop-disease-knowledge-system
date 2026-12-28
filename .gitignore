@@ -13,6 +13,12 @@ ENV/
 .coverage
 htmlcov/
 
+# Private workspace and generated output
+.workbuddy/
+knowledge/store/
+frontend/node_modules/
+frontend/dist/
+
 # IDE
 .idea/
 .vscode/

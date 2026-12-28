@@ -37,6 +37,10 @@ def main() -> int:
         print("缺 ultralytics：%r" % (e,))
         return 1
 
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from training.models.custom_modules import register_modules
+    register_modules()
     model = YOLO(args.weights)
     results = model.predict(
         source=args.source,

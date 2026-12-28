@@ -1,0 +1,10 @@
+---
+title: 番茄叶霉病：对照叶片正反面
+disease_name: 番茄叶霉病
+source: https://extension.umn.edu/agriculture/specialty-crops/vegetable-farming/disease-management/tomato-leaf-mold
+section_types: {典型症状: symptom, 健康管理: management}
+---
+## 典型症状
+番茄叶霉病常从老叶显现。叶片正面有边界模糊的淡黄色斑，叶背对应位置可见橄榄绿色至褐色的绒状霉层。斑块连成片后叶片可能干枯，仍挂在植株上。
+## 健康管理
+温室番茄叶霉病的预防重点是通风和湿度管理。株间空气流通有助于减少叶面结露。巡查时注意同一片叶的两面，单看正面黄斑容易漏掉叶背的变化。

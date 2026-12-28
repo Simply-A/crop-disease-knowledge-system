@@ -1,114 +1,47 @@
-# 作物病害检测与知识服务系统
+# 青穗植诊 · 作物病害检测与知识服务系统
 
-面向计算机视觉与大模型应用的项目实践：计划整合农作物病害目标检测、农业知识检索和可追溯问答服务。
+本地毕业设计工程。当前权重只覆盖番茄的 6 种病害和健康类，不代表能识别所有作物。未检出目标不等于健康。知识来源、参考图和模型预测在界面中分开展示。
 
-> **项目状态：开发中。** 已完成：基础后端（FastAPI + 测试 + CI）、检测训练模块（YOLOv8n 基线 + 三处改进 + 消融实验）、图文双模态 RAG 知识库。数据集与模型权重不提交（体积大，走本地 D 盘）；前端待开发。请勿将计划中的功能当作已完成成果。
+## 启动（在仓库根目录执行）
 
-## 改进方案（消融实验）
+Python 3.11/3.12，Node 22.12+。本机可先 `conda activate pytorch_gpu`。训练环境已有 GPU 版 torch 时不要替换为 CPU 版。
 
-| 编号 | 改进 | 落点 | 参数量变化 |
-|---|---|---|---|
-| ① | CBAM 注意力 | 颈部 P3/P4/P5 特征 | +0.35% |
-| ② | P2 小目标检测层 | 检测头新增 1/4 分辨率尺度 | +6.2% |
-| ③ | GhostNet 轻量骨干 | 骨干 Conv→GhostConv、C2f→C3Ghost | −22.4% |
-
-## 目标功能
-
-- **病害检测**：基于 YOLO 系列模型识别图像中的作物病害；后续评估小目标检测改进。
-- **知识检索**：建立农业病害文本知识库，支持分块、向量化与语义检索。
-- **图文检索**：在数据和模型准备完成后，探索病害图像与文本的跨模态检索。
-- **知识问答**：结合检索结果生成回答，并展示引用来源；检索证据不足时明确提示。
-- **服务接口**：使用 FastAPI 提供健康检查与后续推理接口。
-
-## 技术规划
-
-- Python 3.11+
-- FastAPI / Uvicorn / Pydantic
-- PyTorch / Ultralytics YOLO（模型阶段）
-- 向量检索与 RAG（知识库阶段）
-- Vue 3（可选前端阶段）
-
-## 目录结构
-
-```text
-.
-├── .github/workflows/       CI（pytest）
-├── backend/                 FastAPI 主服务（健康检查，检测/知识接口陆续接入）
-│   └── app/
-│       ├── config.py        集中配置（.env 覆盖）
-│       ├── main.py          应用入口
-│       └── core/logging.py  日志
-├── training/                检测模型训练（基线 / 三处改进 / 消融 / 推理）
-│   ├── scripts/             train.py · prepare_data.py · run_ablation.py · infer.py …
-│   ├── configs/             baseline.yaml · ablation_{p2,cbam,ghost,full}.yaml
-│   ├── models/              改进模型 yaml + CBAM 自定义模块
-│   └── weights/             yolov8n.pt（git 忽略，缺失自动镜像下载）
-├── knowledge/               图文双模态 RAG 知识库（bge-m3 + CLIP + ChromaDB）
-│   ├── config.py            全局配置
-│   ├── embedders.py         双编码器（文本 / 图像）
-│   ├── ingest.py            建库（分块 + 编码 + 入库）
-│   ├── retriever.py         融合检索（类别硬过滤 + 加权重排 + 类别投票）
-│   ├── generator.py         防治建议生成（Ollama + 降级）
-│   ├── api.py / cli.py      接口与命令行入口
-│   └── data/docs/           病害知识文档
-├── docs/ROADMAP.md          开发路线与验收清单
-├── tests/                   pytest 测试
-├── .env.example
-├── pytest.ini
-├── requirements.txt         Web 基础依赖
-└── requirements-dev.txt     测试依赖
+```powershell
+python -m pip install -r requirements.txt -r requirements-dev.txt ultralytics==8.4.191
+# 仅首次运行且不存在 .env 时复制；按本地情况修改 DETECTION_WEIGHTS。
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+Push-Location frontend
+npm ci
+npm test
+npm run build
+Pop-Location
+python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
-## 本地启动
+入口 [工作台](http://127.0.0.1:8000/ui/) · [接口](http://127.0.0.1:8000/docs) · [知识库状态](http://127.0.0.1:8000/kb/health)。先构建再启动，修改配置或重新生成图库后重启。开发时可在 frontend 目录运行 `npm run dev`；Vite 会把 /api 和 /kb 代理至端口 8000。
 
-建议使用 Python 3.11 或 3.12。
+- `backend/app`：主服务。`POST /api/detect` 接收 multipart `file` 和可选参数 `conf`，返回原图像素坐标 xyxy、中文标签及置信度。仅限 JPG、PNG、WebP 静态图，最大 10 MB、2000 万像素，不持久化上传。权重缺失返回 503，服务端仅加载可信本地权重。
+- `knowledge`：`POST /kb/search/text`、`/kb/search/disease`、`/kb/search/image`、`/kb/advice`。默认文本检索不需下载模型。图片检索需先按[知识模块说明](knowledge/README.md)准备图库。不要把来源编号检查当作内容正确性验证。
+- `training`：[训练与断点恢复](training/README.md)。`python training/scripts/run_ablation.py --summary-only` 只读汇总；去掉参数会依序续训或新建实验，不要与训练并行执行。权重、数据、向量库和运行日志不进版本库。
 
-```bash
-python -m venv .venv
+## 复核与演示
 
-# Windows PowerShell
-.venv\Scripts\Activate.ps1
-
-# macOS / Linux
-source .venv/bin/activate
-
-python -m pip install -r requirements.txt
-
-# 开发/测试依赖
-python -m pip install -r requirements-dev.txt
-
-# 运行测试
-pytest
-
-# 启动服务
-uvicorn backend.app.main:app --reload
+```powershell
+python -m pytest -ra
+python -m knowledge.selftest --light
+python -m knowledge.evaluate
+python training/scripts/evaluate_detection.py --weights D:/bishu/runs/baseline_yolov8n/weights/best.pt --data D:/bishu/datasets/tomato_det/yolo/data.yaml
 ```
 
-打开以下地址验证服务：
+在工作台上传测试集图片，点击检测、切换框、问“有哪些典型症状？”，核对来源并打开参考图；取消关联后问无关问题应返回证据不足。首次加载权重包含初始化时间。不要用同一张图库图片证明以图检索效果。
 
-- 健康检查：http://127.0.0.1:8000/health
-- API 文档：http://127.0.0.1:8000/docs
+测试集：`tomato_det`，Project-AgML/tomato_leaf_disease_detection，按本地数据声明 CC BY 4.0。训练/验证/测试为 597/61/31 张。基线 best.pt 在 31 张测试图上 CPU 评估：P 0.65404，R 0.77212，mAP50 0.72950，mAP50-95 0.45266。置信度 0.25、IoU 0.50 下同类一对一匹配，误检 45 框、漏检 21 框，其中早疫病占 22 / 12 框。细菌性斑点病仅 2 个真值框，不宜外推。固定阈值错误统计与框架 P/R 的选点不同。结果写入 `artifacts/eval_detection_*/`，含环境、数据指纹、逐类指标和错例。请勿把验证集峰值或未训练结构参数当作测试集结果。
 
-## 当前 API
+## Docker（CPU 版，需自行验证）
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/` | 项目基本信息 |
-| GET | `/health` | 服务健康状态 |
+```powershell
+docker build -t qingsui .
+docker run --rm -p 127.0.0.1:8000:8000 -v "D:/bishu/runs/baseline_yolov8n/weights:/weights:ro" -v "${PWD}/knowledge/data/image_library:/app/knowledge/data/image_library:ro" -e OLLAMA_HOST=http://host.docker.internal:11434 qingsui
+```
 
-模型推理、知识库入库、检索评估和前端页面将在后续迭代中实现。只有在真实运行并完成测试后，才应将对应功能标记为完成。
-
-## 数据与实验规范
-
-- 使用公开数据集时，遵守其许可与使用条款，并在文档中注明来源。
-- 不要提交大型数据集、模型权重、密钥、个人信息或本地环境文件。
-- 记录数据集划分、随机种子、模型配置、硬件环境和评估指标。
-- 对比实验应在一致的数据划分与评估设置下进行；不预先填写未经验证的准确率或性能提升。
-
-## 开发路线
-
-详见 [docs/ROADMAP.md](docs/ROADMAP.md)。
-
-## 许可证
-
-当前仓库尚未指定许可证。确定开源范围后再添加合适的 LICENSE 文件。
+镜像默认不包含本地数据、权重、向量模型或 `.env`；默认走词面检索和本地参考图。仅限本机演示，未提供公网认证、限流或多租户隔离。[验收清单](docs/ROADMAP.md)。

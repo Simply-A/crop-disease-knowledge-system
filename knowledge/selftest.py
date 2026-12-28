@@ -18,6 +18,9 @@ from __future__ import annotations
 import argparse
 import sys
 import traceback
+from unittest.mock import patch
+
+from . import config
 
 PASS, FAIL = "PASS", "FAIL"
 _results: list[tuple[str, str, str]] = []
@@ -43,7 +46,7 @@ def check(name: str):
 # ============================================================ 轻量级检查
 @check("类别映射：目录名解析（含尾下划线与大小写容错）")
 def t_class_dir():
-    import class_map
+    from . import class_map
 
     a = class_map.resolve_dir("Tomato___Early_blight")
     b = class_map.resolve_dir("corn_(MAIZE)___common_rust_")
@@ -57,7 +60,7 @@ def t_class_dir():
 
 @check("类别映射：中文病名与别名反查，歧义别名拒绝解析")
 def t_class_name():
-    import class_map
+    from . import class_map
 
     a = class_map.resolve_name("番茄早疫病")
     b = class_map.resolve_name("potato late blight")
@@ -74,10 +77,9 @@ def t_class_name():
 
 @check("文档解析：YAML 元数据与正文分离")
 def t_front_matter():
-    import config
-    from ingest import parse_front_matter
+    from .ingest import parse_front_matter
 
-    src = config.DOCS_DIR / "番茄_早疫病.md"
+    src = config.DOCS_DIR / "early_blight.txt"
     assert src.exists(), f"示例文档缺失：{src}"
     meta, body = parse_front_matter(src.read_text(encoding="utf-8"))
     assert meta.get("disease_name") == "番茄早疫病", meta
@@ -90,8 +92,7 @@ def t_front_matter():
 
 @check("分块：长度受控、保留标题前缀、模板文件被排除")
 def t_chunking():
-    import config
-    from ingest import collect_text_chunks
+    from .ingest import collect_text_chunks
 
     col = collect_text_chunks(verbose=False)
     texts, metas = col["texts"], col["metadatas"]
@@ -112,17 +113,14 @@ def t_chunking():
 
 @check("分块：章节级知识类型继承（### 继承其 ## 父节）")
 def t_section_types():
-    from ingest import collect_text_chunks, resolve_section_type
+    from .ingest import collect_text_chunks, resolve_section_type
 
     col = collect_text_chunks(verbose=False)
     types = {m["section_parent"] + "/" + m["heading"]: m["doc_type"] for m in col["metadatas"]}
 
     got = types.get("典型症状/典型症状")
     assert got == "symptom", types
-    assert types.get("用药参考/用药参考") == "pesticide", types
-    # 三级小节"农业防治"继承二级父节"防治措施"的类型
-    assert types.get("防治措施/农业防治") == "prevention", types
-    assert types.get("农事管理/农事管理") == "management", types
+    assert types.get("健康管理/健康管理") == "management", types
 
     # 直接测试解析函数的三级回退顺序
     st = {"防治措施": "prevention", "防治措施·化学防治": "pesticide"}
@@ -134,7 +132,7 @@ def t_section_types():
 
 @check("检索：字面覆盖率打分（药剂名等字面精确匹配）")
 def t_lexical():
-    from retriever import _lexical_overlap
+    from .retriever import _lexical_overlap
 
     same = _lexical_overlap("代森锰锌", "可选用代森锰锌进行防治")
     partial = _lexical_overlap("代森锰锌防治", "可选用代森锰锌进行防治")
@@ -154,7 +152,7 @@ def t_lexical():
 
 @check("检索：类别硬过滤条件构造")
 def t_where():
-    from retriever import _build_where
+    from .retriever import _build_where
 
     assert _build_where() is None
     one = _build_where(disease_name="番茄早疫病")
@@ -169,7 +167,6 @@ def t_where():
 
 @check("检索：融合打分权重与排序方向")
 def t_fusion_weights():
-    import config
 
     total = config.W_DENSE + config.W_LEXICAL + config.W_PRIOR
     assert abs(total - 1.0) < 1e-6, f"融合权重之和应为 1.0，当前 {total}"
@@ -188,8 +185,8 @@ def t_fusion_weights():
 
 @check("生成：提示词包含检测结果、编号资料与强约束")
 def t_prompt():
-    import generator
-    from ingest import collect_text_chunks
+    from . import generator
+    from .ingest import collect_text_chunks
 
     col = collect_text_chunks(verbose=False)
     chunks = [
@@ -215,12 +212,13 @@ def t_prompt():
 
 @check("降级：大模型不可用时返回检索原文而非报错")
 def t_fallback():
-    import generator
+    from . import generator
 
     chunks = [{"doc_title": "测试文档", "heading": "防治措施", "chunk_text": "内容一二三"}]
     text = generator.fallback_advice("番茄早疫病", chunks, [])
     assert "番茄早疫病" in text and "内容一二三" in text
-    out = generator.generate_advice("番茄早疫病", 0.9, chunks=chunks, images=[])
+    with patch.object(generator, 'call_ollama', side_effect=ConnectionError):
+        out = generator.generate_advice("番茄早疫病", 0.9, chunks=chunks, images=[])
     assert out["degraded"] is True, "Ollama 未启动时应标记为降级"
     assert out["advice"], "降级时仍须返回内容"
     assert out["sources"][0]["doc_title"] == "测试文档"
@@ -231,14 +229,14 @@ def t_fallback():
 def run_full() -> None:
     @check("端到端：建库 → 检索 → 生成（类别驱动）")
     def t_e2e():
-        import ingest
-        from retriever import get_retriever
+        from . import ingest
+        from .retriever import get_retriever
 
         text_stats = ingest.build_text_index(reset=True, verbose=False)
         assert text_stats["chunks"] > 0, text_stats
 
         r = get_retriever()
-        hits = r.retrieve_text("番茄早疫病的防治措施和推荐药剂", disease_name="番茄早疫病")
+        hits = r.retrieve_text("番茄早疫病的典型症状", disease_name="番茄早疫病")
         assert hits, "文本检索无结果"
         assert hits[0]["disease_name"] == "番茄早疫病", hits[0]
         assert hits[0]["score"] > 0, hits[0]
@@ -251,14 +249,13 @@ def run_full() -> None:
 
     @check("端到端：图像库构建与参考图召回")
     def t_image():
-        import config
-        import ingest
+        from . import ingest
 
         if not any(p.is_dir() for p in config.IMAGE_DIR.iterdir()):
             return "图像库目录为空，跳过（按 data/image_library/README.md 准备数据后重跑）"
         stats = ingest.build_image_index(reset=True, verbose=False)
         assert stats["images"] > 0, stats
-        from retriever import get_retriever
+        from .retriever import get_retriever
 
         imgs = get_retriever().retrieve_images(disease_name="番茄早疫病", top_k=5)
         assert imgs, "参考图召回为空"
@@ -272,8 +269,10 @@ def main() -> int:
     parser.add_argument("--full", action="store_true", help="强制跑完整级检查")
     args = parser.parse_args()
 
-    heavy_ok = True
-    if not args.light:
+    heavy_ok = config.vector_enabled()
+    if args.full and not heavy_ok:
+        parser.error('--full 需要 RAG_VECTOR=1')
+    if heavy_ok and not args.light:
         try:
             import chromadb  # noqa: F401
             import torch  # noqa: F401
@@ -291,14 +290,14 @@ def main() -> int:
     width = max(len(n) for _, n, _ in _results)
     print("\n" + "=" * 78)
     for status, name, detail in _results:
-        mark = "✓" if status == PASS else "✗"
+        mark = status
         print(f"{mark} {name.ljust(width)}  {detail}")
     failed = [n for s, n, _ in _results if s == FAIL]
     print("=" * 78)
     if failed:
         print(f"结果：{len(_results) - len(failed)}/{len(_results)} 项通过，失败项：{failed}")
         return 1
-    tip = "（完整级）" if heavy_ok and not args.light else "（轻量级，未安装 chromadb/torch）"
+    tip = "（完整级）" if heavy_ok and not args.light else "（轻量级）"
     print(f"结果：全部 {len(_results)} 项检查通过 {tip}")
     return 0
 

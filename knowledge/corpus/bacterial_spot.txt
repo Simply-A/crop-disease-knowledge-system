@@ -1,0 +1,11 @@
+---
+title: 番茄细菌性斑点病：叶斑与果面粗斑
+disease_name: 番茄细菌性斑点病
+source: https://apps.extension.umn.edu/garden/diagnose/plant/vegetable/tomato/leavesspots.html
+section_types: {典型症状: symptom, 健康管理: management}
+section_sources: {健康管理: 'https://extension.umn.edu/garden-and-home/yard-and-garden/yard-and-garden-problems/managing-plant-diseases-in-the-home-garden'}
+---
+## 典型症状
+番茄细菌性斑点病的叶片上可见细小黑斑，外围有时带黄色或浅绿色晕圈。果面黑斑往往比叶斑大，呈粗糙的木栓状。只看到叶面黑点，很难与其他斑点问题区分。
+## 健康管理
+日常巡查不只看叶片，也要留意果面是否出现粗糙斑块。保持植株间通风，减少叶面积水。叶片湿润时不宜整理枝叶，遇到难辨的黑斑可请当地农技人员复核。

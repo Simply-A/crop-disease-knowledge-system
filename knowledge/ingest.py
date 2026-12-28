@@ -25,14 +25,14 @@ from typing import Any
 import numpy as np
 import yaml
 
-import class_map
-import config
+from . import class_map, config
 
 IMAGE_SUFFIX = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
 
 # ============================================================ Chroma 客户端
 def get_client():
+    config.require_vector()
     import chromadb
 
     config.ensure_dirs()
@@ -55,10 +55,8 @@ def get_image_collection():
 
 def reset_collection(name: str) -> None:
     client = get_client()
-    try:
+    if name in {collection.name for collection in client.list_collections()}:
         client.delete_collection(name)
-    except Exception:
-        pass
 
 
 # ============================================================ 文本解析与分块
@@ -148,7 +146,6 @@ def collect_text_chunks(verbose: bool = True) -> dict:
     与 build_text_index 拆开的原因：这一步是纯文本处理，可在没有 chromadb、
     没有编码模型的机器上单独运行，用于校验分块质量（见 selftest.py）。
     """
-    config.ensure_dirs()
     docs = sorted(
         [p for p in config.DOCS_DIR.rglob("*") if p.suffix.lower() in {".md", ".txt", ".markdown"}]
     )
@@ -198,7 +195,7 @@ def collect_text_chunks(verbose: bool = True) -> dict:
                     "disease_id": disease_id,
                     "disease_name": disease_name,
                     "crop_type": crop_type,
-                    "source": str(meta.get("source", "自建知识库")),
+                    "source": str(meta.get("section_sources", {}).get(heading) or meta.get("source", "自建知识库")),
                     "chunk_index": idx,
                 }
             )
@@ -214,14 +211,13 @@ def collect_text_chunks(verbose: bool = True) -> dict:
 
 
 def build_text_index(reset: bool = False, verbose: bool = True) -> dict:
-    from embedders import get_text_embedder
+    config.require_vector()
+    from .embedders import get_text_embedder
 
     config.ensure_dirs()
-    if reset:
-        reset_collection(config.COLL_TEXT)
-    col = get_text_collection()
-
     collected = collect_text_chunks(verbose=verbose)
+    if not collected['ids'] or collected['skipped_missing_meta'] or collected['unresolved_names']:
+        raise ValueError('语料为空或元数据有误，保留旧索引')
     ids: list[str] = collected["ids"]
     texts: list[str] = collected["texts"]
     metas: list[dict] = collected["metadatas"]
@@ -229,6 +225,9 @@ def build_text_index(reset: bool = False, verbose: bool = True) -> dict:
     if ids:
         embedder = get_text_embedder()
         vectors = embedder.encode(texts)
+        if reset:
+            reset_collection(config.COLL_TEXT)
+        col = get_text_collection()
         for i in range(0, len(ids), config.UPSERT_BATCH):
             sl = slice(i, i + config.UPSERT_BATCH)
             col.upsert(
@@ -283,13 +282,10 @@ def build_image_index(
 ) -> dict:
     from PIL import Image
 
-    from embedders import get_image_embedder
+    config.require_vector()
+    from .embedders import get_image_embedder
 
     config.ensure_dirs()
-    if reset:
-        reset_collection(config.COLL_IMAGE)
-    col = get_image_collection()
-
     if not config.IMAGE_DIR.exists():
         raise FileNotFoundError(f"图像库目录不存在：{config.IMAGE_DIR}")
 
@@ -339,9 +335,14 @@ def build_image_index(
         except Exception:
             skipped += 1
 
+    if not valid_ids:
+        raise ValueError('无有效参考图，保留旧索引')
     if valid_ids:
         embedder = get_image_embedder()
         vectors = embedder.encode_images(images)
+        if reset:
+            reset_collection(config.COLL_IMAGE)
+        col = get_image_collection()
         for i in range(0, len(valid_ids), config.UPSERT_BATCH):
             sl = slice(i, i + config.UPSERT_BATCH)
             col.upsert(
@@ -373,7 +374,9 @@ def build_image_index(
 
 # ============================================================ 库状态
 def stats() -> dict:
-    config.ensure_dirs()
+    if not config.vector_enabled():
+        data = collect_text_chunks(False)
+        return {'mode': 'lexical', 'doc_files': data['doc_files'], 'chunks': len(data['ids'])}
     client = get_client()
     names = [c.name for c in client.list_collections()]
     out: dict[str, Any] = {"collections": names, "store_dir": str(config.STORE_DIR)}

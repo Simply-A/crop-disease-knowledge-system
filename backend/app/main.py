@@ -5,7 +5,10 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.app.config import settings
+from fastapi.staticfiles import StaticFiles
+from backend.app.config import PROJECT_ROOT, settings
+from backend.app.detection import router as detection_router
+from knowledge.api import router as knowledge_router
 from backend.app.core.logging import get_logger, setup_logging
 
 setup_logging()
@@ -27,14 +30,22 @@ app.add_middleware(
 )
 
 
+app.include_router(detection_router)
+app.include_router(knowledge_router)
+dist = PROJECT_ROOT / 'frontend' / 'dist'
+if (dist / 'index.html').is_file():
+    app.mount('/ui', StaticFiles(directory=dist, html=True), name='ui')
+
+
 @app.get("/", tags=["系统"])
 def root() -> dict[str, str]:
     logger.info("GET / 被访问")
     return {
         "name": settings.app_name,
         "version": settings.version,
-        "status": "scaffold",
-        "message": "基础服务已启动；模型推理与知识检索功能尚待实现。",
+        "status": "ok",
+        "ui": "/ui/" if (dist / 'index.html').is_file() else "请先构建前端并重启服务",
+        "docs": "/docs",
     }
 
 

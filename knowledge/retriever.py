@@ -38,8 +38,7 @@ from typing import Any, Iterable, Sequence
 
 import numpy as np
 
-import class_map
-import config
+from . import class_map, config, ingest
 
 
 def _sim(distance: float) -> float:
@@ -157,7 +156,7 @@ class MultimodalRetriever:
     @property
     def text_col(self):
         if self._text_col is None:
-            from ingest import get_text_collection
+            from .ingest import get_text_collection
 
             self._text_col = get_text_collection()
         return self._text_col
@@ -165,7 +164,7 @@ class MultimodalRetriever:
     @property
     def image_col(self):
         if self._image_col is None:
-            from ingest import get_image_collection
+            from .ingest import get_image_collection
 
             self._image_col = get_image_collection()
         return self._image_col
@@ -180,8 +179,51 @@ class MultimodalRetriever:
         top_k: int | None = None,
         candidate_k: int = 24,
     ) -> list[dict]:
-        """从文本库召回知识块并做融合重排。"""
-        from embedders import get_text_embedder
+        """以当前语料为准；可用的向量索引只对同版本知识块加权。"""
+        from .lexical import prepare_query
+
+        top_k = config.TOP_K_TEXT if top_k is None else top_k
+        prepared = prepare_query(query, disease_name, crop_type)
+        if not prepared or top_k <= 0:
+            return []
+        name, terms, intents = prepared
+        data = ingest.collect_text_chunks(False)
+        items = []
+        for cid, text, meta in zip(data['ids'], data['texts'], data['metadatas']):
+            if name and meta['disease_name'] != name:
+                continue
+            if crop_type and meta['crop_type'] != crop_type:
+                continue
+            kind = meta['doc_type']
+            if (doc_types and kind not in doc_types) or (intents and kind not in intents):
+                continue
+            if not meta['source'] or not class_map.resolve_name(meta['disease_name']):
+                continue
+            lex = _lexical_overlap(terms, text)
+            if not name and (lex < 0.18 or len(_bigrams(terms) & _bigrams(text)) < 2):
+                continue
+            if name and terms and not intents and lex < 0.25:
+                continue
+            score = (0.6 + 0.4 * lex) if name else lex
+            items.append({**meta, 'chunk_id': cid, 'chunk_text': text, 'lexical': round(lex, 4),
+                          'dense_sim': None, 'score': round(score, 4)})
+        if items and config.vector_enabled():
+            try:
+                hits = self.dense_hits(query, name, crop_type, doc_types, candidate_k, candidate_k)
+            except Exception:
+                hits = []
+            dense = {(h['chunk_id'], h['chunk_text']): h['dense_sim'] for h in hits}
+            if dense:
+                for item in items:
+                    sim = dense.get((item['chunk_id'], item['chunk_text']))
+                    item['dense_sim'] = sim
+                    # 稀疏字符向量的余弦值远小于语义向量；只用作重排，不覆盖类别证据。
+                    weight = 0.1 if config.TEXT_MODEL == 'char-hash' else config.W_DENSE
+                    item['score'] = round((1 - weight) * item['score'] + weight * (sim or 0), 4)
+        return sorted(items, key=lambda h: h['score'], reverse=True)[:top_k]
+
+    def dense_hits(self, query, disease_name, crop_type, doc_types, top_k, candidate_k):
+        from .embedders import get_text_embedder
 
         top_k = top_k or config.TOP_K_TEXT
         total = self.text_col.count()
@@ -279,6 +321,23 @@ class MultimodalRetriever:
         - 不传 image：返回该病害类别的代表性症状图
         """
         top_k = top_k or config.TOP_K_IMAGE
+        if not config.vector_enabled() or self.image_col.count() == 0:
+            if image is not None:
+                from .gallery import similar
+                return similar(image, disease_name, top_k)[1]
+            if not disease_name or not config.IMAGE_DIR.is_dir():
+                return []
+            for folder in sorted(config.IMAGE_DIR.iterdir()):
+                meta = class_map.resolve_dir(folder.name)
+                if not folder.is_dir() or not meta or meta['disease_name'] != disease_name:
+                    continue
+                if crop_type and meta['crop_type'] != crop_type:
+                    continue
+                paths = sorted(p for p in folder.iterdir() if p.suffix.lower() in ingest.IMAGE_SUFFIX and p.is_file())
+                return [{**meta, 'image_path': p.relative_to(config.IMAGE_DIR).as_posix(),
+                         'rank': i, 'is_reference': True, 'similarity': None}
+                        for i, p in enumerate(ingest._sample_evenly(paths, top_k), 1)]
+            return []
         if self.image_col.count() == 0:
             return []
 
@@ -287,7 +346,7 @@ class MultimodalRetriever:
                 return []
             return self._class_representatives(disease_name, crop_type, top_k)
 
-        from embedders import get_image_embedder
+        from .embedders import get_image_embedder
 
         vec = get_image_embedder().encode_image(image)
         res = self.image_col.query(
@@ -321,9 +380,13 @@ class MultimodalRetriever:
         self, image, candidate_k: int = config.CANDIDATE_K_IMAGE
     ) -> list[dict]:
         """图像库全局检索后按类别投票，输出候选病害及置信度。"""
-        if self.image_col.count() == 0:
-            return []
-        from embedders import get_image_embedder
+        if not config.vector_enabled() or self.image_col.count() == 0:
+            from .gallery import similar
+            grouped = _aggregate_by_class(similar(image, limit=candidate_k)[1])
+            for g in grouped:
+                g['evidence_images'] = [e['image_path'] for e in g.pop('evidence')[:3]]
+            return grouped
+        from .embedders import get_image_embedder
 
         vec = get_image_embedder().encode_image(image)
         res = self.image_col.query(
@@ -364,7 +427,7 @@ class MultimodalRetriever:
         crop_type = crop_type or info.get("crop_type")
 
         text_query = query or (
-            f"{crop_type or ''}{disease_name} 典型症状 发病规律 防治措施 推荐药剂 用法用量 农事管理"
+            f"{disease_name} 典型症状 健康管理"
         )
         chunks = self.retrieve_text(
             text_query, disease_name=disease_name, crop_type=crop_type, top_k=top_k_text
@@ -418,8 +481,6 @@ class MultimodalRetriever:
         与 vote_disease 对称——图像链路在图像库里找相似图后按类别投票，本方法在
         症状知识块里做语义检索后按类别投票，二者共用 _aggregate_by_class 的打分公式。
         """
-        from embedders import get_text_embedder
-
         empty = {
             "description": description,
             "candidates": [],
@@ -427,35 +488,9 @@ class MultimodalRetriever:
             "margin": None,
             "min_score_threshold": config.IDENTIFY_MIN_SCORE,
         }
-        total = self.text_col.count()
-        if total == 0:
-            return {**empty, "note": "知识库为空，请先执行建库"}
-
-        query_vec = get_text_embedder().encode_query(description)
-        res = self.text_col.query(
-            query_embeddings=[query_vec.tolist()],
-            n_results=min(candidate_k, total),
-            where=_build_where(doc_types=["symptom"]),
-            include=["documents", "metadatas", "distances"],
-        )
-        docs = res["documents"][0] if res["documents"] else []
-        metas = res["metadatas"][0] if res["metadatas"] else []
-        dists = res["distances"][0] if res["distances"] else []
-
-        hits = [
-            {
-                "disease_name": m.get("disease_name"),
-                "crop_type": m.get("crop_type"),
-                "similarity": _sim(d),
-                "lexical": round(_lexical_overlap(description, text), 4),
-                "heading": m.get("heading"),
-                "doc_title": m.get("doc_title"),
-                "doc_type_label": m.get("doc_type_label"),
-                "source": m.get("source"),
-                "chunk_text": text,
-            }
-            for text, m, d in zip(docs, metas, dists)
-        ]
+        hits = self.retrieve_text(description, doc_types=['symptom'], top_k=candidate_k)
+        for hit in hits:
+            hit['similarity'] = hit['score']
 
         candidates = _aggregate_by_class(hits)[:top_k]
         if not candidates:
@@ -524,7 +559,7 @@ class MultimodalRetriever:
         result = self.search_by_disease(
             best["disease_name"],
             best.get("crop_type"),
-            query=f"{description} 典型症状 防治措施 推荐药剂 农事管理",
+            query="典型症状 健康管理",
             top_k_text=top_k_text,
             top_k_image=top_k_image,
         )

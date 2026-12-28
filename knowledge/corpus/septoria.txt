@@ -1,0 +1,11 @@
+---
+title: 番茄斑枯病：浅色斑心与黑点
+disease_name: 番茄斑枯病
+source: https://apps.extension.umn.edu/garden/diagnose/plant/vegetable/tomato/leavesspots.html
+section_types: {典型症状: symptom, 健康管理: management}
+section_sources: {健康管理: 'https://extension.umn.edu/garden-and-home/yard-and-garden/yard-and-garden-problems/managing-plant-diseases-in-the-home-garden'}
+---
+## 典型症状
+番茄斑枯病的叶斑通常很小，边缘深色，中心灰白或浅褐，斑心可见细小黑点。叶柄、茎和萼片也可能出现斑点。观察时应区分整个斑块发黑和浅色中心内的黑点。
+## 健康管理
+日常巡查可留意小斑的颜色和分布，记录是否有更多叶片出现类似变化。保持植株间通风，减少叶面长时间湿润。斑心看不清时，不宜凭小斑数量判断病名。

@@ -14,7 +14,7 @@ def test_root() -> None:
     assert resp.status_code == 200
     data = resp.json()
     assert data["name"] == "作物病害检测与知识服务系统"
-    assert data["status"] == "scaffold"
+    assert data["status"] == "ok"
     assert data["version"]
 
 

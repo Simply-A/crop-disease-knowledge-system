@@ -13,7 +13,7 @@ from typing import Iterable, Sequence
 
 import numpy as np
 
-import config
+from . import config
 
 
 # ============================================================ 文本编码器
@@ -21,16 +21,26 @@ class TextEmbedder:
     """基于 sentence-transformers 的中文文本编码器。"""
 
     def __init__(self, model_name: str = config.TEXT_MODEL, device: str | None = config.DEVICE):
-        from sentence_transformers import SentenceTransformer
-
+        config.require_vector()
         self.model_name = model_name
-        self.model = SentenceTransformer(model_name, device=device)
+        if model_name == 'char-hash':
+            # 无需模型下载的稀疏字符基线；不等价于语义模型。
+            from sklearn.feature_extraction.text import HashingVectorizer
+            self.dim = 4096
+            self._use_instruction = False
+            self.model = HashingVectorizer(analyzer='char', ngram_range=(2, 3),
+                                           n_features=self.dim, dtype=np.float32)
+            return
+        from sentence_transformers import SentenceTransformer
+        self.model = SentenceTransformer(model_name, device=device, local_files_only=True)
         self.dim: int = self.model.get_sentence_embedding_dimension()
         # bge-m3 不需要查询指令前缀；bge-zh-v1.5 系列建议加，以贴近官方用法。
         self._use_instruction = ("bge" in model_name.lower()) and ("m3" not in model_name.lower())
 
     def encode(self, texts: Sequence[str], batch_size: int = 16) -> np.ndarray:
         """批量编码，返回 L2 归一化后的 float32 向量。"""
+        if self.model_name == 'char-hash':
+            return self.model.transform(texts).toarray()
         vecs = self.model.encode(
             list(texts),
             batch_size=batch_size,
@@ -51,14 +61,15 @@ class ImageEmbedder:
     """基于 transformers CLIP 的图像编码器，同时保留文本编码能力备用。"""
 
     def __init__(self, model_name: str = config.IMAGE_MODEL, device: str | None = config.DEVICE):
+        config.require_vector()
         import torch
         from transformers import CLIPModel, CLIPProcessor
 
         self.torch = torch
         self.model_name = model_name
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.model = CLIPModel.from_pretrained(model_name).to(self.device).eval()
-        self.processor = CLIPProcessor.from_pretrained(model_name)
+        self.model = CLIPModel.from_pretrained(model_name, local_files_only=True).to(self.device).eval()
+        self.processor = CLIPProcessor.from_pretrained(model_name, local_files_only=True)
         self.dim: int = self.model.config.projection_dim
 
     def encode_images(self, images: Sequence, batch_size: int = 16) -> np.ndarray:
@@ -70,7 +81,8 @@ class ImageEmbedder:
             inputs = self.processor(images=batch, return_tensors="pt").to(self.device)
             with torch.no_grad():
                 feats = self.model.get_image_features(**inputs)
-            feats = feats / feats.norm(p=2, dim=-1, keepdim=True)
+            feats = getattr(feats, "pooler_output", feats)
+            feats = torch.nn.functional.normalize(feats, dim=-1)
             out.append(feats.cpu().numpy().astype("float32"))
         return np.concatenate(out, axis=0)
 
@@ -98,7 +110,8 @@ class ImageEmbedder:
             )
             with torch.no_grad():
                 feats = self.model.get_text_features(**inputs)
-            feats = feats / feats.norm(p=2, dim=-1, keepdim=True)
+            feats = getattr(feats, "pooler_output", feats)
+            feats = torch.nn.functional.normalize(feats, dim=-1)
             out.append(feats.cpu().numpy().astype("float32"))
         return np.concatenate(out, axis=0)
 

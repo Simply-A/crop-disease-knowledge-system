@@ -1,90 +1,82 @@
-# -*- coding: utf-8 -*-
-"""顺序跑完 4 组消融实验，训练后汇总指标对比表。
-
-用法：
-    python training/scripts/run_ablation.py
-
-每组训练 100 轮，共约 30 分钟；结果写入 D:/bishu/runs/<name>/。
-训练完成后从 results.csv 提取 best（mAP50 最大轮）指标，打印汇总表。
-"""
-
-from __future__ import annotations
-
+"""恢复未结束的实验，跳过已结束组。只加载本机可信断点。"""
+import argparse
 import csv
-import os
 import subprocess
 import sys
+from pathlib import Path
 
-try:
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-except Exception:
-    pass
+import yaml
 
-RUNS_DIR = "D:/bishu/runs"
-
-ABLATIONS = [
-    ("A2  P2 小目标层", "ablation_p2", "training/configs/ablation_p2.yaml"),
-    ("A1  CBAM 注意力", "ablation_cbam", "training/configs/ablation_cbam.yaml"),
-    ("A3  Ghost 骨干", "ablation_ghost", "training/configs/ablation_ghost.yaml"),
-    ("A4  三项叠加", "ablation_full", "training/configs/ablation_full.yaml"),
-]
+ROOT = Path(__file__).resolve().parents[2]
+GROUPS = ('baseline', 'ablation_p2', 'ablation_cbam', 'ablation_ghost', 'ablation_full')
+METRICS = ('mAP50', 'mAP50-95', 'precision', 'recall')
 
 
-def best_metrics(results_csv: str):
-    """从 results.csv 提取 mAP50 最大那一轮的指标。"""
-    best = None
-    with open(results_csv, encoding="utf-8") as fh:
-        for row in csv.DictReader(fh):
-            try:
-                m50 = float(row["metrics/mAP50(B)"])
-            except (KeyError, ValueError):
-                continue
-            if best is None or m50 > best[0]:
-                best = (m50, float(row.get("metrics/mAP50-95(B)", 0)),
-                        float(row.get("metrics/precision(B)", 0)),
-                        float(row.get("metrics/recall(B)", 0)))
-    return best
+def read_rows(run):
+    path = run / 'results.csv'
+    if not path.is_file():
+        return []
+    with path.open(encoding='utf-8-sig', newline='') as f:
+        return [{k.strip(): v for k, v in row.items()} for row in csv.DictReader(f)]
 
 
-def main() -> int:
-    py = sys.executable
+def state(run, cfg):
+    if not run.exists():
+        return 'new'
+    rows = read_rows(run)
+    last = run / 'weights/last.pt'
+    if not rows or not last.is_file() or not (run / 'weights/best.pt').is_file():
+        raise ValueError(f'{run}: 记录不完整，请先核对目录')
+    prev = yaml.safe_load((run / 'args.yaml').read_text(encoding='utf8'))
+    if (any(prev[k] != cfg[k] for k in ('seed', 'imgsz', 'batch', 'epochs', 'name'))
+            or Path(prev['data']).resolve() != Path(cfg['data']).resolve()):
+        raise ValueError(f'{run}: 旧实验配置不符')
+    if int(rows[-1]['epoch']) >= cfg['epochs']:
+        return 'done'
+    import torch
+    ckpt = torch.load(last, map_location='cpu', weights_only=False)
+    if ckpt.get('epoch') == -1 and not ckpt.get('optimizer'):
+        return 'early_stop'
+    if ckpt['epoch'] + 1 != int(rows[-1]['epoch']) or not ckpt.get('optimizer'):
+        raise ValueError(f'{run}: CSV 和断点不同步，拒绝覆盖')
+    return 'resume'
+
+
+def summarize(run):
+    row = max(read_rows(run), key=lambda r: float(r['metrics/mAP50(B)']))
+    return [int(row['epoch']), *(float(row[f'metrics/{m}(B)']) for m in METRICS)]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--summary-only', action='store_true')
+    args = parser.parse_args()
+    sys.path.insert(0, str(ROOT))
     summary = []
-
-    for label, name, config in ABLATIONS:
-        run_dir = os.path.join(RUNS_DIR, name)
-        print("\n" + "=" * 62)
-        print("消融实验：%s" % label)
-        print("=" * 62)
-        cmd = [py, "training/scripts/train.py", "--config", config,
-               "--pretrained", "training/weights/yolov8n.pt"]
-        print("执行：%s" % " ".join(cmd))
-        rc = subprocess.run(cmd).returncode
-        if rc != 0:
-            print("!! %s 训练失败（退出码 %d）" % (name, rc))
-            summary.append((label, name, None))
-            continue
-
-        csv_path = os.path.join(run_dir, "results.csv")
-        m = best_metrics(csv_path) if os.path.isfile(csv_path) else None
-        if m:
-            print("  best: mAP50=%.4f  mAP50-95=%.4f  P=%.4f  R=%.4f" % m)
-            summary.append((label, name, m))
-        else:
-            summary.append((label, name, None))
-
-    print("\n" + "=" * 62)
-    print("消融实验汇总（best 轮指标）")
-    print("=" * 62)
-    print("%-18s %10s %10s %10s %10s" % ("模型", "mAP50", "mAP50-95", "P", "R"))
-    print("-" * 62)
-    for label, name, m in summary:
-        if m:
-            print("%-18s %10.4f %10.4f %10.4f %10.4f" % (label, m[0], m[1], m[2], m[3]))
-        else:
-            print("%-18s %10s" % (label, "失败"))
-    print("=" * 62)
+    for group in GROUPS:
+        config = ROOT / 'training/configs' / f'{group}.yaml'
+        cfg = yaml.safe_load(config.read_text(encoding='utf8'))
+        run = Path(cfg['project']) / cfg['name']
+        status = state(run, cfg)
+        print(group, status, flush=True)
+        if status in ('new', 'resume') and not args.summary_only:
+            cmd = [sys.executable, 'training/scripts/train.py', '--config', str(config)]
+            if status == 'resume':
+                cmd.append('--resume')
+            elif group != 'baseline':
+                cmd.extend(['--pretrained', 'training/weights/yolov8n.pt'])
+            subprocess.run(cmd, check=True, cwd=ROOT)
+            status = state(run, cfg)
+            if status not in ('done', 'early_stop'):
+                raise RuntimeError(f'{group} 未完成')
+        if status in ('done', 'early_stop'):
+            summary.append([group, status, *summarize(run)])
+    print('验证集：按最高 mAP50 选轮，不代表 best.pt 的独立测试指标')
+    writer = csv.writer(sys.stdout, lineterminator='\n')
+    writer.writerow(['group', 'status', 'epoch', *METRICS])
+    writer.writerows(summary)
     return 0
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     sys.exit(main())

@@ -1,0 +1,10 @@
+---
+title: 番茄健康：如何理解外观正常
+disease_name: 番茄健康
+source: https://www.extension.umn.edu/vegetables/growing-tomatoes
+section_types: {外观识别: symptom, 健康管理: management}
+---
+## 外观识别
+番茄健康是外观参考标签。幼苗茎秆健壮、叶片没有明显病斑，是长势良好的线索。单张照片中未见异常，只说明画面内没有明显症状，不代表整株一定无病。
+## 健康管理
+健康番茄的日常养护应关注充足光照、土壤水分和植株支撑。浇水要兼顾土壤保湿与排水，蔓生品种还需合适的支架。选择品种时可参考当地常见问题及品种抗性。

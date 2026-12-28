@@ -28,6 +28,12 @@ training/
 └── weights/                yolov8n.pt 预训练权重（git 忽略，缺失时自动镜像下载）
 ```
 
+## 续训与复核
+
+已有实验请从仓库根运行 `python training/scripts/run_ablation.py --summary-only`。无训练进程时，去掉 `--summary-only` 即可顺序跳过完成组、恢复 `last.pt`、启动新组。中断恢复要求优化器状态与 CSV 轮数一致；不要同时运行多个任务。单独续训使用 `python training/scripts/train.py --config training/configs/ablation_p2.yaml --resume`。下方分组启动示例仅用于全新实验。
+
+汇总按验证集 mAP50 峰值选轮，不等于框架保存的 `best.pt`。独立评估见根目录说明。下表参数量是原始 80 类构建记录，正式实验应使用统一 7 类重新统计，不能当作实测改进幅度。
+
 ## 三处改进
 
 | 编号 | 改进 | 落点 | 实现方式 | 参数量变化 |

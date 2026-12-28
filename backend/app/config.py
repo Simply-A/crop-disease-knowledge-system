@@ -42,6 +42,10 @@ class Settings:
     # 数据与模型产物目录（已通过 .gitignore 排除）
     data_dir: Path = Path(os.getenv("DATA_DIR", str(PROJECT_ROOT / "data")))
     model_dir: Path = Path(os.getenv("MODEL_DIR", str(PROJECT_ROOT / "weights")))
+    detection_weights: Path = Path(os.getenv("DETECTION_WEIGHTS", str(model_dir / "best.pt")))
+    detection_device: str = os.getenv("DETECTION_DEVICE", "cpu")
+    max_upload_bytes: int = 10 * 1024 * 1024
+    max_pixels: int = 20_000_000
 
 
 settings = Settings()
