@@ -32,15 +32,15 @@ training/
 
 已有实验请从仓库根运行 `python training/scripts/run_ablation.py --summary-only`。无训练进程时，去掉 `--summary-only` 即可顺序跳过完成组、恢复 `last.pt`、启动新组。中断恢复要求优化器状态与 CSV 轮数一致；不要同时运行多个任务。单独续训使用 `python training/scripts/train.py --config training/configs/ablation_p2.yaml --resume`。下方分组启动示例仅用于全新实验。
 
-汇总按验证集 mAP50 峰值选轮，不等于框架保存的 `best.pt`。独立评估见根目录说明。下表参数量是原始 80 类构建记录，正式实验应使用统一 7 类重新统计，不能当作实测改进幅度。
+汇总按验证集 mAP50 峰值选轮，不等于框架保存的 `best.pt`。请用 [V1 实验记录](../experiments/README.md) 查看五组实际七类权重的验证集、测试集指标及复核方式。下表按融合前七类权重参数量计算相对基线的变化。
 
 ## 三处改进
 
 | 编号 | 改进 | 落点 | 实现方式 | 参数量变化 |
 |---|---|---|---|---|
 | ① | CBAM 注意力 | 颈部 P3/P4/P5 特征 | 自定义模块 | +0.35% |
-| ② | P2 小目标检测层 | 检测头新增 1/4 分辨率尺度 | 结构 yaml | +6.2% |
-| ③ | GhostNet 轻量骨干 | 骨干 Conv→GhostConv、C2f→C3Ghost | 内置模块 | −22.4% |
+| ② | P2 小目标检测层 | 检测头新增 1/4 分辨率尺度 | 结构 yaml | +6.08% |
+| ③ | GhostNet 轻量骨干 | 骨干 Conv→GhostConv、C2f→C3Ghost | 内置模块 | −22.55% |
 
 ## 数据集
 

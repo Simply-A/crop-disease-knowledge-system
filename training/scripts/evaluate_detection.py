@@ -25,6 +25,7 @@ def parse_args(argv=None):
     parser.add_argument('--batch', type=int, default=4)
     parser.add_argument('--error-conf', type=float, default=0.25, help='仅用于误检漏检清单')
     parser.add_argument('--match-iou', type=float, default=0.5)
+    parser.add_argument('--diagnostics', action='store_true', help='额外保存宏平均 PR 曲线和类别混淆矩阵')
     args = parser.parse_args(argv)
     for path, suffixes in [(args.weights, ('.pt',)), (args.data, ('.yaml', '.yml'))]:
         if not path.is_file() or path.suffix.lower() not in suffixes:
@@ -147,12 +148,18 @@ def main():
     params = sum(p.numel() for p in model.model.parameters())
     errors = []
     seen = 0
+    if args.diagnostics:
+        from ultralytics.utils.metrics import ConfusionMatrix
+        confusion = ConfusionMatrix(names=model.names, task='detect')
 
     class Validator(DetectionValidator):
         def update_metrics(self, preds, batch):
             nonlocal seen
             for i, pred in enumerate(preds):
                 gt = self._prepare_batch(i, batch)
+                if args.diagnostics:
+                    confusion.process_batch(self._prepare_pred(pred), gt, conf=args.error_conf,
+                                            iou_thres=args.match_iou)
 
                 def records(items):
                     boxes = scale_boxes(gt['imgsz'], items['bboxes'].clone(), gt['ori_shape'], gt['ratio_pad'])
@@ -192,6 +199,10 @@ def main():
                   environment=dict(python=sys.version, executable=sys.executable, platform=platform.platform(),
                                    cpu=platform.processor(), threads=torch.get_num_threads(),
                                    torch=torch.__version__, ultralytics=ultralytics.__version__))
+    if args.diagnostics:
+        recall, precisions, _, _ = metrics.curves_results[0]
+        report['diagnostics'] = dict(recall=recall.tolist(), mean_precision=precisions.mean(axis=0).tolist(),
+                                     predicted_by_true=confusion.matrix.astype(int).tolist())
     write_results(run, report, errors)
 
 

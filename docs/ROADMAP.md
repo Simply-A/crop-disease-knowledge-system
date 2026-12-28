@@ -14,11 +14,12 @@
 
 - [x] 确认公开数据集来源、许可和类别映射（番茄田间病害集 tomato_det，7 类，CC BY 4.0）
 - [x] 编写数据检查与训练/验证/测试划分脚本（training/scripts/prepare_data.py）
-- [x] 建立可复现的 YOLO 基线（YOLOv8n，mAP50=0.729 / mAP50-95=0.451）
+- [x] 建立 YOLOv8n 基线（V1 测试集 mAP50=0.72950 / mAP50-95=0.45266）
 - [x] 记录 mAP@50、mAP@50-95、Precision、Recall
 - [x] 实现三处改进：P2 小目标层 / CBAM 注意力 / Ghost 轻量骨干（training/models/）
-- [ ] 完成五组消融实验训练与指标对比（进行中）
-- [x] 基线测试集评估、配置和错例分析（见 README；改进组待补）
+- [x] [V1 五组消融实验](../experiments/README.md)：每组 100 轮，统一复核验证集与测试集
+- [x] [逐类分析与错例统计](../experiments/analysis.md)：记录完整结果，区分固定阈值和框架指标
+- [ ] V2：预先固定验证集选型规则，补充稀有类别样本、多随机种子及独立留出评估
 - [x] 图片推理脚本及 POST /api/detect，七类中文映射、原图坐标、异常输入和空结果测试
 
 ## 阶段 3：农业知识检索

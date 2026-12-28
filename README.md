@@ -1,6 +1,30 @@
 # 青穗植诊 · 作物病害检测与知识服务系统
 
-本地毕业设计工程。当前权重只覆盖番茄的 6 种病害和健康类，不代表能识别所有作物。未检出目标不等于健康。知识来源、参考图和模型预测在界面中分开展示。
+上传一张番茄叶片照片，查看 YOLOv8 的检测框与置信度，再选择病害查询症状、参考图和资料来源。系统使用 Vue 3 和 FastAPI，支持本地运行与离线检索。
+
+[启动工作台](#quickstart) · [五组消融实验](experiments/README.md) · [结果解读](experiments/analysis.md) · [模型训练](training/README.md) · [知识库](knowledge/README.md) · [验收进度](docs/ROADMAP.md)
+
+> **适用范围**：当前模型只覆盖番茄的 6 种病害和健康类。没有检测框不代表植株健康，检索到的相似图片也不能替代诊断。
+
+## V1 实验结果
+
+在同一数据划分上训练 5 组模型，每组 100 轮。下表是各自 `best.pt` 在 **31 张测试图、119 个标注框** 上的结果。图中另列 61 张验证图的成绩。
+
+| 模型 | 精确率 | 召回率 | mAP@50 | mAP@50–95 | 参数量 |
+|:--|--:|--:|--:|--:|--:|
+| A0 · YOLOv8n | 65.40% | 77.21% | 72.95% | 45.27% | 3.14 M |
+| A1 · + CBAM | **78.39%** | 74.21% | **74.48%** | **45.37%** | 3.15 M |
+| A2 · + P2 | 60.11% | **81.33%** | 73.40% | 42.90% | 3.33 M |
+| A3 · + Ghost | 68.88% | 52.97% | 57.45% | 36.45% | **2.43 M** |
+| A4 · 三项组合 | 73.37% | 54.17% | 58.16% | 33.04% | 2.63 M |
+
+**P2 在验证集的两项 mAP 均最高，CBAM 在测试集领先。** 但 CBAM 的测试集 AP@50 只在细菌性斑点病上超过基线，该类仅有 2 个标注框。其余六类持平或下降，因此保留基线作为演示默认模型。详见[逐类分析与局限](experiments/analysis.md)。
+
+![五组模型在验证集与测试集的 mAP 对比](experiments/figures/map_comparison.png)
+
+[完整指标](experiments/ablation/comparison.csv) · [损失曲线](experiments/figures/loss_curves.png) · [PR 曲线](experiments/figures/pr_curves.png) · [混淆矩阵](experiments/figures/confusion_matrix.png)
+
+<a id="quickstart"></a>
 
 ## 启动（在仓库根目录执行）
 
@@ -35,7 +59,7 @@ python training/scripts/evaluate_detection.py --weights D:/bishu/runs/baseline_y
 
 在工作台上传测试集图片，点击检测、切换框、问“有哪些典型症状？”，核对来源并打开参考图；取消关联后问无关问题应返回证据不足。首次加载权重包含初始化时间。不要用同一张图库图片证明以图检索效果。
 
-测试集：`tomato_det`，Project-AgML/tomato_leaf_disease_detection，按本地数据声明 CC BY 4.0。训练/验证/测试为 597/61/31 张。基线 best.pt 在 31 张测试图上 CPU 评估：P 0.65404，R 0.77212，mAP50 0.72950，mAP50-95 0.45266。置信度 0.25、IoU 0.50 下同类一对一匹配，误检 45 框、漏检 21 框，其中早疫病占 22 / 12 框。细菌性斑点病仅 2 个真值框，不宜外推。固定阈值错误统计与框架 P/R 的选点不同。结果写入 `artifacts/eval_detection_*/`，含环境、数据指纹、逐类指标和错例。请勿把验证集峰值或未训练结构参数当作测试集结果。
+评估脚本将环境、数据指纹、逐类指标和错例保存到本地 `artifacts/eval_detection_*/`。添加 `--diagnostics` 可导出 PR 采样点与混淆矩阵。训练、推理示例中的路径需按本机环境调整。只想复核论文插图时，可直接[使用仓库内的精简数据重绘](experiments/README.md#redraw)，无需下载模型。
 
 ## Docker（CPU 版，需自行验证）
 
